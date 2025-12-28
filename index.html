@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Bully Tracker</title>
+
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+
+  <style>
+    /* ---------- Global Dark Theme ---------- */
+    body {
+      background-color: #0f1115;
+      color: #e6e6e6;
+    }
+
+    .card {
+      background-color: #161a22;
+      border-color: #232834;
+    }
+
+    .table {
+      --bs-table-bg: #161a22;
+      --bs-table-hover-bg: #20263a;
+      color: #e6e6e6;
+    }
+
+    th, td { border-color: #232834; }
+
+    /* Make table text consistently bright */
+    .table td, .table th {
+      color: #e6e6e6;
+    }
+
+    .text-muted { color: #9aa4b2 !important; }
+
+    a { color: #7db4ff; }
+    a:hover { color: #a3c8ff; }
+
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+
+    th.sortable { cursor: pointer; user-select: none; }
+    th.sortable:hover { text-decoration: underline; }
+
+    /* ---------- Avatar ---------- */
+    .avatar {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      object-fit: cover;
+      border: 1px solid #2a3142;
+      background: #0f1115;
+    }
+
+    /* ---------- Gauge ---------- */
+    .score-gauge {
+      width: 140px;
+      height: 12px;
+      background: #0f1115;
+      border-radius: 999px;
+      position: relative;
+      overflow: hidden;
+      border: 1px solid #2a3142;
+      flex: 0 0 auto;
+    }
+    .score-fill { height: 100%; border-radius: 999px; }
+    .score-ticks {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background-image: repeating-linear-gradient(
+        to right,
+        rgba(255,255,255,.35) 0,
+        rgba(255,255,255,.35) 1px,
+        transparent 1px,
+        transparent calc(100% / 9)
+      );
+      opacity: .4;
+    }
+
+    /* Score label MUST be bright */
+    .score-label {
+      min-width: 2.5rem;
+      text-align: right;
+      color: #ffffff;
+      font-weight: 600;
+    }
+
+    /* ---------- Desktop Notes Row ---------- */
+    .notes-row {
+      background: #121622;
+      font-size: 0.95rem;
+      color: #e6e6e6; /* bright */
+    }
+    .notes-row td { color: #e6e6e6 !important; }
+    .notes-row strong { color: #ffffff; }
+
+    /* ---------- Mobile Cards ---------- */
+    .troll-card .meta-label { color: #9aa4b2; font-size: .8rem; }
+    .troll-card .meta-value { color: #e6e6e6; font-weight: 600; }
+
+    .troll-card .notes {
+      background: #0f1320;
+      border-radius: .75rem;
+      padding: .75rem;
+      border: 1px solid #232834;
+      color: #e6e6e6; /* bright */
+    }
+
+    /* Value emphasis */
+    .days-value,
+    .video-value {
+      color: #ffffff;
+      font-weight: 600;
+    }
+  </style>
+</head>
+
+<body>
+<div class="container py-3 py-md-4">
+
+  <!-- Header -->
+  <div class="mb-3">
+    <h1 class="h3 mb-1">Bully Tracker</h1>
+    <!-- <div class="text-muted">Loaded from <span class="mono">trolls.json</span></div> -->
+  </div>
+
+  <!-- MOBILE -->
+  <div id="cardsWrap" class="d-md-none d-grid gap-3">
+    <div class="text-muted">Loading…</div>
+  </div>
+
+  <!-- DESKTOP -->
+  <div class="card shadow-sm d-none d-md-block">
+    <div class="card-body table-responsive">
+      <table class="table table-hover align-middle mb-0">
+        <thead>
+          <tr>
+            <th>Pic</th>
+            <th class="sortable" data-key="currentTikTokHandle">TikTok Handle</th>
+            <th class="sortable" data-key="currentTikTokTitle">Name</th>
+            <th class="sortable text-end" data-key="daysTrolling">days bullying</th>
+            <th class="sortable text-end" data-key="videoCount"># videos</th>
+            <th class="sortable" data-key="trollScore">Bully score</th>
+          </tr>
+        </thead>
+        <tbody id="tbody">
+          <tr><td colspan="6" class="text-muted">Loading…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+<div><a href="opt-out.html">Opt Out</a>&nbsp;|&nbsp;<a href="mailto:fuckyou@bite.me">Contact Us</a></div>
+</div>
+
+<script>
+  let allRows = [];
+  let viewRows = [];
+  let sortKey = "trollScore";
+  let sortDir = "desc";
+
+  const tbody = document.getElementById("tbody");
+  const cardsWrap = document.getElementById("cardsWrap");
+
+  function parseDateOrNull(s) {
+    const d = new Date(s);
+    return isNaN(d.getTime()) ? null : d;
+  }
+
+  function daysSince(s) {
+    const d = parseDateOrNull(s);
+    if (!d) return null;
+    return Math.floor((Date.now() - d) / 86400000);
+  }
+
+  function scoreToPercent(score) {
+    const s = Number(score);
+    if (isNaN(s)) return 0;
+    return ((Math.min(10, Math.max(1, s)) - 1) / 9) * 100;
+  }
+
+  function gaugeColor(score) {
+    const s = Number(score);
+    if (s <= 3) return "#f1c40f";
+    if (s <= 6) return "#f39c12";
+    return "#e74c3c";
+  }
+
+  function applySort() {
+    viewRows.sort((a, b) => {
+      let va, vb;
+
+      if (sortKey === "daysTrolling") {
+        va = daysSince(a.trollingSinceDate);
+        vb = daysSince(b.trollingSinceDate);
+      } else {
+        va = a[sortKey];
+        vb = b[sortKey];
+      }
+
+      if (va == null && vb == null) return 0;
+      if (va == null) return 1;
+      if (vb == null) return -1;
+
+      // numbers sort
+      return sortDir === "asc" ? va - vb : vb - va;
+    });
+  }
+
+  function gaugeHTML(score) {
+    const s = (score ?? "");
+    return `
+      <div class="d-flex align-items-center gap-2">
+        <span class="score-label mono">${s}</span>
+        <div class="score-gauge" title="Troll score ${s} / 10">
+          <div class="score-fill" style="width:${scoreToPercent(s)}%;background:${gaugeColor(s)}"></div>
+          <div class="score-ticks"></div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderDesktop() {
+    if (!viewRows.length) {
+      tbody.innerHTML = `<tr><td colspan="6" class="text-muted">No results.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = viewRows.map(r => {
+      const days = daysSince(r.trollingSinceDate);
+      const daysHtml = (days == null) ? `<span class="text-muted">—</span>` : `<span class="days-value">${days} days</span>`;
+      const vidsHtml = `<span class="video-value">${r.videoCount ?? "—"}</span>`;
+
+      return `
+        <tr>
+          <td><img class="avatar" src="${r.profilePic}" loading="lazy" alt="avatar"></td>
+          <td><a href="https://www.tiktok.com/@${encodeURIComponent(r.currentTikTokHandle)}" target="_blank" rel="noopener">@${r.currentTikTokHandle}</a></td>
+          <td>${r.currentTikTokTitle ?? ""}</td>
+          <td class="text-end">${daysHtml}</td>
+          <td class="text-end">${vidsHtml}</td>
+          <td>${gaugeHTML(r.trollScore)}</td>
+        </tr>
+        <tr class="notes-row">
+          <td colspan="6"> ${r.trollNotes ?? "—"}</td>
+        </tr>
+      `;
+    }).join("");
+  }
+
+  function renderMobile() {
+    if (!viewRows.length) {
+      cardsWrap.innerHTML = `<div class="text-muted">No results.</div>`;
+      return;
+    }
+
+    cardsWrap.innerHTML = viewRows.map(r => {
+      const days = daysSince(r.trollingSinceDate);
+
+      return `
+        <div class="card troll-card shadow-sm">
+          <div class="card-body">
+            <div class="d-flex gap-3">
+              <img class="avatar" src="${r.profilePic}" loading="lazy" alt="avatar">
+              <div>
+                <div class="fw-semibold">
+                  <a href="https://www.tiktok.com/@${encodeURIComponent(r.currentTikTokHandle)}" target="_blank" rel="noopener">
+                    @${r.currentTikTokHandle}
+                  </a>
+                </div>
+                <div class="text-muted small">${r.currentTikTokTitle ?? "—"}</div>
+              </div>
+            </div>
+
+            <hr class="my-3" style="border-color:#232834;">
+
+            <div class="mb-2">
+              <div class="meta-label">Bully score</div>
+              ${gaugeHTML(r.trollScore)}
+            </div>
+
+            <div class="row g-2 mb-2">
+              <div class="col-6">
+                <div class="meta-label">Days bullying</div>
+                <div class="meta-value days-value">${days ?? "—"}</div>
+              </div>
+              <div class="col-6">
+                <div class="meta-label">Videos</div>
+                <div class="meta-value video-value">${r.videoCount ?? "—"}</div>
+              </div>
+            </div>
+
+            <div class="notes">
+              <div class="meta-label mb-1"></div>
+              ${r.trollNotes ?? "—"}
+            </div>
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  function refresh() {
+    viewRows = [...allRows];     // no filtering
+    applySort();
+    renderDesktop();
+    renderMobile();
+  }
+
+  // Sorting (desktop only)
+  document.querySelectorAll("th.sortable").forEach(th => {
+    th.onclick = () => {
+      const k = th.dataset.key;
+      sortDir = (sortKey === k && sortDir === "desc") ? "asc" : "desc";
+      sortKey = k;
+      refresh();
+    };
+  });
+
+  // Load data
+fetch("https://script.google.com/macros/s/AKfycbyShT-4bzEfRFi4Ayosar1uRG_OjLEA3HQs1sxBf-shCDCdvucPHTi7UdDwJtS84QLeyA/exec", {
+  method: "GET",
+  cache: "no-store"
+})
+  .then(r => {
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.json();
+  })
+  .then(d => {
+    allRows = d.trolls || d; // see note below
+    refresh();
+  })
+  .catch(err => {
+    console.error("API load failed:", err);
+  });
+</script>
+</body>
+</html>
